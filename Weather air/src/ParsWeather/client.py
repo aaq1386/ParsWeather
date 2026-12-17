@@ -5,11 +5,13 @@ from typing import Any, Dict, List, Optional, Union
 
 from . import havajanah
 from .accuweather import AccuWeather
-from .exceptions import ParsWeatherError
+from .exceptions import CityNotFoundError, ParsWeatherError
 from .http import HttpClient
 from .models import (AccuWeatherData, AirQuality, AirQualityDay, CurrentWeather,
                      DailyForecast, HourlyForecast, Location, WeatherReport)
+from .countries import normalize
 from .openmeteo import MAX_AIR_QUALITY_DAYS, MAX_FORECAST_DAYS, OpenMeteo
+from .places import candidates, english_hint_split
 
 City = Union[str, Location]
 
@@ -31,12 +33,13 @@ class ParsWeather:
     Args:
         lang: ``"fa"`` or ``"en"`` for condition and category texts.
         units: ``"metric"`` (°C, km/h, mm) or ``"imperial"`` (°F, mph, inch).
-        accuweather: set False to use Open-Meteo only.
+        accuweather: opt in to the AccuWeather scraping layer. It is off by default because
+            AccuWeather blocks automated requests (HTTP 403) from many networks.
         country_code: optional ISO country code (e.g. ``"IR"``) to bias city search.
         http: custom transport (see :class:`ParsWeather.http.HttpClient`).
     """
 
-    def __init__(self, *, lang: str = "fa", units: str = "metric", accuweather: bool = True,
+    def __init__(self, *, lang: str = "fa", units: str = "metric", accuweather: bool = False,
                  country_code: Optional[str] = None, http: Any = None, timeout: float = 10.0,
                  retries: int = 3, cache_ttl: float = 300.0) -> None:
         if lang not in ("fa", "en"):
@@ -50,18 +53,37 @@ class ParsWeather:
         self._locations: Dict[str, Location] = {}
 
     # ------------------------------------------------------------------ locations
+    def _resolve(self, query: str, count: int) -> List[Location]:
+        text = query.strip()
+        if not text:
+            raise CityNotFoundError("Empty city name")
+        for name, code in candidates(text, self.country_code):
+            results = self._om.search_raw(name, count, code)
+            if results:
+                return [self._om.to_location(r) for r in results]
+        # "Paris Texas" / "Springfield Missouri": last word(s) as country or region hint (English data)
+        for city, hint in english_hint_split(text):
+            matches = [r for r in self._om.search_raw(city, 10, None, language="en")
+                       if hint in {str(r.get("country", "")).lower(), str(r.get("admin1", "")).lower(),
+                                   str(r.get("country_code", "")).lower()}]
+            if matches:
+                return [self._om.to_location(r) for r in matches[:count]]
+        raise CityNotFoundError(f"No location found for {text!r}")
+
     def locate(self, city: City) -> Location:
-        """Resolve a city name (English or Persian) to a :class:`Location`."""
+        """Resolve a city name (Persian or English, optionally followed by a country) to a :class:`Location`."""
         if isinstance(city, Location):
             return city
-        key = city.strip().lower()
+        key = normalize(city)
         if key not in self._locations:
-            self._locations[key] = self._om.geocode(city.strip(), 1, self.country_code)[0]
+            if len(self._locations) >= 2000:
+                self._locations.clear()
+            self._locations[key] = self._resolve(city, 1)[0]
         return self._locations[key]
 
     def search(self, query: str, count: int = 5) -> List[Location]:
         """Return several matching locations (useful for letting a user choose)."""
-        return self._om.geocode(query.strip(), count, self.country_code)
+        return self._resolve(query, count)
 
     # ------------------------------------------------------------------ Open-Meteo
     def current(self, city: City) -> CurrentWeather:

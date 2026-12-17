@@ -25,7 +25,11 @@ class Location(_Model):
     @property
     def display_name(self) -> str:
         parts = [self.name, self.region, self.country]
-        return ", ".join(p for p in parts if p)
+        seen = []
+        for p in parts:
+            if p and p not in seen:
+                seen.append(p)
+        return ", ".join(seen)
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,9 @@ class CurrentWeather(_Model):
     weather_code: Optional[int]
     condition: Optional[str]
     is_day: Optional[bool]
+    dew_point: Optional[float] = None
+    visibility: Optional[float] = None
+    uv_index: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +82,12 @@ class DailyForecast(_Model):
     sunset: Optional[str]
     weather_code: Optional[int]
     condition: Optional[str]
+    daylight_hours: Optional[float] = None
+    sunshine_hours: Optional[float] = None
+    precipitation_hours: Optional[float] = None
+    snowfall_sum: Optional[float] = None
+    wind_direction_dominant: Optional[float] = None
+    wind_compass_dominant: Optional[str] = None
 
 
 @dataclass(frozen=True)

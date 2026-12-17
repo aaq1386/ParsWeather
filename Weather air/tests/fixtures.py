@@ -21,12 +21,13 @@ def forecast_payload() -> Dict[str, Any]:
     return {
         "timezone": "Asia/Tehran",
         "current_units": {"temperature_2m": "°C", "wind_speed_10m": "km/h", "precipitation": "mm",
-                          "pressure_msl": "hPa", "relative_humidity_2m": "%"},
+                          "pressure_msl": "hPa", "relative_humidity_2m": "%", "visibility": "m"},
         "daily_units": {"precipitation_sum": "mm"},
         "current": {"time": "2026-12-16T14:30", "temperature_2m": 9.4, "relative_humidity_2m": 41,
                     "apparent_temperature": 7.1, "is_day": 1, "precipitation": 0.0, "weather_code": 2,
                     "cloud_cover": 55, "pressure_msl": 1021.3, "wind_speed_10m": 11.2,
-                    "wind_direction_10m": 280, "wind_gusts_10m": 24.1},
+                    "wind_direction_10m": 280, "wind_gusts_10m": 24.1,
+                    "dew_point_2m": -3.2, "visibility": 24140.0, "uv_index": 2.5},
         "hourly": {"time": times, "temperature_2m": [float(i) for i in range(n)],
                    "relative_humidity_2m": [50] * n, "apparent_temperature": [float(i) - 1 for i in range(n)],
                    "precipitation_probability": [10] * n, "precipitation": [0.0] * n,
@@ -38,7 +39,10 @@ def forecast_payload() -> Dict[str, Any]:
                   "sunset": ["2026-12-16T16:58", "2026-12-17T16:58", "2026-12-18T16:59"],
                   "uv_index_max": [2.5, 1.0, 1.2], "precipitation_sum": [0.0, 4.2, 6.0],
                   "precipitation_probability_max": [5, 80, 90], "wind_speed_10m_max": [18.0, 22.0, 30.0],
-                  "wind_gusts_10m_max": [35.0, 40.0, 55.0]},
+                  "wind_gusts_10m_max": [35.0, 40.0, 55.0],
+                  "daylight_duration": [35760.0, 35700.0, 35640.0], "sunshine_duration": [28000.0, 9000.0, 3600.0],
+                  "precipitation_hours": [0.0, 6.0, 9.0], "snowfall_sum": [0.0, 0.0, 4.5],
+                  "wind_direction_10m_dominant": [280, 90, 10]},
     }
 
 
@@ -110,7 +114,8 @@ class FakeHttp:
         raise NetworkError(f"no route for {url}")
 
     def get_json(self, url: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        return self._lookup(url)
+        payload = self._lookup(url)
+        return payload(params) if callable(payload) else payload
 
     def get_text(self, url: str, params: Optional[Dict[str, Any]] = None) -> str:
         return self._lookup(url)

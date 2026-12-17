@@ -2,6 +2,8 @@ import unittest
 
 from ParsWeather import accuweather as acc
 from ParsWeather.codes import aqi_category, degrees_to_compass, describe_weather_code
+from ParsWeather.countries import country_name, flag_emoji, normalize
+from ParsWeather.places import candidates, split_country
 from ParsWeather.exceptions import ParseError
 from ParsWeather.openmeteo import parse_air_quality, parse_forecast
 
@@ -29,6 +31,32 @@ class CodesTest(unittest.TestCase):
         self.assertIsNone(degrees_to_compass(None))
 
 
+class PlacesTest(unittest.TestCase):
+    def test_country_names_and_flags(self):
+        self.assertEqual(country_name("ir", "fa"), "ایران")
+        self.assertEqual(country_name("IR", "en", "Iran"), "Iran")
+        self.assertEqual(country_name("ZZ", "fa", "Zedland"), "Zedland")
+        self.assertEqual(flag_emoji("ir"), "\U0001F1EE\U0001F1F7")
+        self.assertEqual(flag_emoji("IRN"), "")
+        self.assertEqual(normalize("آب‌وهوا، ي"), "آب وهوا ی")
+
+    def test_split_country(self):
+        self.assertEqual(split_country("پاریس فرانسه"), ("پاریس", "FR"))
+        self.assertEqual(split_country("نیویورک ایالات متحده آمریکا"), ("نیویورک", "US"))
+        self.assertEqual(split_country("شیراز، ایران"), ("شیراز", "IR"))
+        self.assertEqual(split_country("Paris FR"), ("Paris", "FR"))
+        self.assertEqual(split_country("Paris fr"), ("Paris fr", None))
+        self.assertEqual(split_country("قطر"), ("قطر", None))        # a lone country name stays a city query
+
+    def test_candidates(self):
+        self.assertEqual(candidates("تهران")[0], ("Tehran", "IR"))
+        self.assertEqual(candidates("لندن")[0], ("London", "GB"))
+        self.assertEqual(candidates("Tabriz"), [("Tabriz", None)])
+        self.assertEqual(candidates("Tabriz", "IR"), [("Tabriz", "IR"), ("Tabriz", None)])
+        self.assertEqual(candidates("بوداپست مجارستان")[0], ("Budapest", "HU"))
+        self.assertNotIn(("Budapest", "HU"), candidates("بوداپست آلمان"))   # conflicting country: alias ignored
+
+
 class OpenMeteoParsingTest(unittest.TestCase):
     def setUp(self):
         self.current, self.hourly, self.daily, self.units = parse_forecast(fx.forecast_payload(), "en")
@@ -49,6 +77,22 @@ class OpenMeteoParsingTest(unittest.TestCase):
         self.assertEqual(self.daily[1].condition, "Slight rain")
         self.assertEqual(self.daily[2].temp_min, -3.0)
         self.assertEqual(self.daily[0].sunrise, "2026-12-16T07:02")
+
+    def test_extra_current_fields(self):
+        self.assertEqual((self.current.dew_point, self.current.visibility, self.current.uv_index), (-3.2, 24140.0, 2.5))
+
+    def test_extra_daily_fields(self):
+        d0, _, d2 = self.daily
+        self.assertEqual(d0.daylight_hours, 9.93)
+        self.assertEqual(d0.sunshine_hours, 7.78)
+        self.assertEqual((d0.precipitation_hours, d2.snowfall_sum), (0.0, 4.5))
+        self.assertEqual((d0.wind_compass_dominant, self.daily[1].wind_compass_dominant), ("W", "E"))
+
+    def test_persian_compass_and_units(self):
+        current, _, daily, units = parse_forecast(fx.forecast_payload(), "fa")
+        self.assertEqual(current.wind_compass, "غرب")
+        self.assertEqual(daily[2].wind_compass_dominant, "شمال")
+        self.assertEqual(units["visibility"], "m")
 
     def test_units(self):
         self.assertEqual(self.units["temperature"], "°C")

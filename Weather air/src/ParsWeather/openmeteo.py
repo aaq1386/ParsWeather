@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from .codes import aqi_category, degrees_to_compass, describe_weather_code
+from .countries import country_name
 from .exceptions import CityNotFoundError, ParseError
 from .models import (AirQuality, AirQualityDay, CurrentWeather, DailyForecast,
                      HourlyForecast, Location)
@@ -16,12 +17,14 @@ MAX_FORECAST_DAYS = 16
 MAX_AIR_QUALITY_DAYS = 7
 
 _CURRENT = ("temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,"
-            "weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m")
+            "weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,"
+            "dew_point_2m,visibility,uv_index")
 _HOURLY = ("temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,"
            "precipitation,weather_code,wind_speed_10m")
 _DAILY = ("weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,"
           "apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_sum,"
-          "precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max")
+          "precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,daylight_duration,"
+          "sunshine_duration,precipitation_hours,snowfall_sum,wind_direction_10m_dominant")
 _AQ_CURRENT = "us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,dust"
 _AQ_HOURLY = "us_aqi,pm10,pm2_5,dust"
 
@@ -34,6 +37,10 @@ _UNIT_PARAMS = {
 def _get(block: Dict[str, Any], key: str, index: int = 0) -> Any:
     column = block.get(key)
     return column[index] if isinstance(column, list) and index < len(column) else None
+
+
+def _hours(seconds: Optional[float]) -> Optional[float]:
+    return None if seconds is None else round(seconds / 3600, 2)
 
 
 def _max(values: List[Optional[float]]) -> Optional[float]:
@@ -58,13 +65,16 @@ def parse_forecast(data: Dict[str, Any], lang: str = "en"
         pressure=cur.get("pressure_msl"),
         wind_speed=cur.get("wind_speed_10m"),
         wind_direction=cur.get("wind_direction_10m"),
-        wind_compass=degrees_to_compass(cur.get("wind_direction_10m")),
+        wind_compass=degrees_to_compass(cur.get("wind_direction_10m"), lang),
         wind_gusts=cur.get("wind_gusts_10m"),
         cloud_cover=cur.get("cloud_cover"),
         precipitation=cur.get("precipitation"),
         weather_code=code,
         condition=describe_weather_code(code, lang),
         is_day=None if is_day is None else bool(is_day),
+        dew_point=cur.get("dew_point_2m"),
+        visibility=cur.get("visibility"),
+        uv_index=cur.get("uv_index"),
     )
 
     hourly_block = data.get("hourly") or {}
@@ -104,6 +114,12 @@ def parse_forecast(data: Dict[str, Any], lang: str = "en"
             sunset=_get(daily_block, "sunset", i),
             weather_code=c,
             condition=describe_weather_code(c, lang),
+            daylight_hours=_hours(_get(daily_block, "daylight_duration", i)),
+            sunshine_hours=_hours(_get(daily_block, "sunshine_duration", i)),
+            precipitation_hours=_get(daily_block, "precipitation_hours", i),
+            snowfall_sum=_get(daily_block, "snowfall_sum", i),
+            wind_direction_dominant=_get(daily_block, "wind_direction_10m_dominant", i),
+            wind_compass_dominant=degrees_to_compass(_get(daily_block, "wind_direction_10m_dominant", i), lang),
         ))
 
     cu = data.get("current_units") or {}
@@ -114,6 +130,7 @@ def parse_forecast(data: Dict[str, Any], lang: str = "en"
         "precipitation": du.get("precipitation_sum", cu.get("precipitation", "mm")),
         "pressure": cu.get("pressure_msl", "hPa"),
         "humidity": cu.get("relative_humidity_2m", "%"),
+        "visibility": cu.get("visibility", "m"),
     }
     return current, hourly, daily, units
 
@@ -163,19 +180,27 @@ class OpenMeteo:
         self.lang = lang
         self.units = units
 
-    def geocode(self, query: str, count: int = 1, country_code: Optional[str] = None) -> List[Location]:
-        params: Dict[str, Any] = {"name": query, "count": count, "language": "en", "format": "json"}
+    def search_raw(self, query: str, count: int = 1, country_code: Optional[str] = None,
+                   language: Optional[str] = None) -> List[Dict[str, Any]]:
+        params: Dict[str, Any] = {"name": query, "count": count, "language": language or self.lang,
+                                  "format": "json"}
         if country_code:
             params["countryCode"] = country_code.upper()
         data = self._http.get_json(GEOCODING_URL, params)
-        results = (data or {}).get("results") or []
+        return list((data or {}).get("results") or [])
+
+    def to_location(self, r: Dict[str, Any]) -> Location:
+        code = r.get("country_code")
+        return Location(name=r["name"], latitude=r["latitude"], longitude=r["longitude"],
+                        country=country_name(code, self.lang, r.get("country")), country_code=code,
+                        region=r.get("admin1"), timezone=r.get("timezone"),
+                        elevation=r.get("elevation"), population=r.get("population"))
+
+    def geocode(self, query: str, count: int = 1, country_code: Optional[str] = None) -> List[Location]:
+        results = self.search_raw(query, count, country_code)
         if not results:
             raise CityNotFoundError(f"No location found for {query!r}")
-        return [Location(name=r["name"], latitude=r["latitude"], longitude=r["longitude"],
-                         country=r.get("country"), country_code=r.get("country_code"),
-                         region=r.get("admin1"), timezone=r.get("timezone"),
-                         elevation=r.get("elevation"), population=r.get("population"))
-                for r in results]
+        return [self.to_location(r) for r in results]
 
     def forecast(self, location: Location) -> Tuple[CurrentWeather, List[HourlyForecast],
                                                      List[DailyForecast], Dict[str, str]]:

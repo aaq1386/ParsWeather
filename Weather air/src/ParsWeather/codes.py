@@ -71,8 +71,13 @@ def aqi_category(aqi: Optional[float], lang: str = "en") -> Optional[str]:
     return None
 
 
-def degrees_to_compass(degrees: Optional[float]) -> Optional[str]:
-    """Convert a wind direction in degrees to a 16-point compass label."""
+_COMPASS_FA = ("شمال", "شمال شرقی", "شرق", "جنوب شرقی", "جنوب", "جنوب غربی", "غرب", "شمال غربی")
+
+
+def degrees_to_compass(degrees: Optional[float], lang: str = "en") -> Optional[str]:
+    """Wind direction in degrees -> compass label (16 points in English, 8 points in Persian)."""
     if degrees is None:
         return None
+    if lang == "fa":
+        return _COMPASS_FA[int((degrees % 360) / 45 + 0.5) % 8]
     return _COMPASS[int((degrees % 360) / 22.5 + 0.5) % 16]

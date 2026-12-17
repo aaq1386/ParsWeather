@@ -25,9 +25,10 @@ class HttpClient:
     """
 
     def __init__(self, timeout: float = 10.0, retries: int = 3, cache_ttl: float = 300.0,
-                 session: Optional[requests.Session] = None) -> None:
+                 session: Optional[requests.Session] = None, max_cache_entries: int = 500) -> None:
         self.timeout = timeout
         self.cache_ttl = cache_ttl
+        self.max_cache_entries = max_cache_entries
         self._cache: Dict[Tuple[str, str], Tuple[float, Any]] = {}
         self._session = session or requests.Session()
         retry = Retry(total=retries, backoff_factor=0.5,
@@ -37,6 +38,12 @@ class HttpClient:
         self._session.mount("https://", adapter)
         self._session.mount("http://", adapter)
         self._session.headers.update({"User-Agent": USER_AGENT, "Accept-Language": "fa,en;q=0.8"})
+
+    def _prune(self) -> None:
+        now = time.monotonic()
+        self._cache = {k: v for k, v in self._cache.items() if now - v[0] < self.cache_ttl}
+        if len(self._cache) >= self.max_cache_entries:
+            self._cache.clear()
 
     # -- internals ---------------------------------------------------------
     def _request(self, url: str, params: Optional[Dict[str, Any]], allow_redirects: bool) -> requests.Response:
@@ -57,6 +64,8 @@ class HttpClient:
             return hit[1]
         value = loader()
         if self.cache_ttl > 0:
+            if len(self._cache) >= self.max_cache_entries:
+                self._prune()
             self._cache[key] = (time.monotonic(), value)
         return value
 

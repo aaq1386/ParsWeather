@@ -11,7 +11,9 @@ from . import fixtures as fx
 
 def make(**kwargs):
     http = fx.FakeHttp(kwargs.pop("routes", None), kwargs.pop("fail", None))
-    return ParsWeather(lang="en", http=http, **kwargs), http
+    kwargs.setdefault("accuweather", True)
+    lang = kwargs.pop("lang", "en")
+    return ParsWeather(lang=lang, http=http, **kwargs), http
 
 
 class ClientTest(unittest.TestCase):
@@ -19,7 +21,7 @@ class ClientTest(unittest.TestCase):
         pw, http = make()
         loc = pw.locate("Tehran")
         self.assertEqual((loc.name, loc.country_code, loc.timezone), ("Tehran", "IR", "Asia/Tehran"))
-        self.assertEqual(loc.display_name, "Tehran, Tehran, Iran")
+        self.assertEqual(loc.display_name, "Tehran, Iran")
         pw.locate(" tehran ")
         self.assertEqual(sum("geocoding" in c for c in http.calls), 1)
 
@@ -106,6 +108,59 @@ class ClientTest(unittest.TestCase):
         self.assertTrue(any("key=210841" in c for c in http.calls))
 
 
+class GlobalCitiesTest(unittest.TestCase):
+    @staticmethod
+    def geocoder(calls, table):
+        def respond(params):
+            calls.append(dict(params))
+            key = (params["name"], params.get("countryCode"), params["language"])
+            return {"results": table[key]} if key in table else {}
+        return respond
+
+    def test_persian_city_uses_alias_and_country_filter(self):
+        calls = []
+        row = dict(fx.GEOCODING["results"][0])
+        pw, _ = make(lang="fa", routes={"geocoding-api": self.geocoder(calls, {("Tehran", "IR", "fa"): [row]})})
+        loc = pw.locate("تهران")
+        self.assertEqual(calls[0]["name"], "Tehran")
+        self.assertEqual(calls[0]["countryCode"], "IR")
+        self.assertEqual(loc.country, "ایران")
+        self.assertEqual(loc.country_code, "IR")
+
+    def test_world_city_with_persian_country(self):
+        calls = []
+        paris = {"name": "Paris", "latitude": 48.85, "longitude": 2.35, "country_code": "FR",
+                 "country": "France", "admin1": "Île-de-France", "timezone": "Europe/Paris"}
+        pw, _ = make(lang="fa", routes={"geocoding-api": self.geocoder(calls, {("Paris", "FR", "fa"): [paris]})})
+        loc = pw.locate("هوای پاریس فرانسه".replace("هوای ", ""))
+        self.assertEqual((loc.name, loc.country), ("Paris", "فرانسه"))
+
+    def test_unknown_country_code_keeps_api_name(self):
+        row = {"name": "X", "latitude": 1, "longitude": 2, "country_code": "ZZ", "country": "Zedland"}
+        pw, _ = make(lang="fa", routes={"geocoding-api": {"results": [row]}})
+        self.assertEqual(pw.locate("X").country, "Zedland")
+
+    def test_english_region_hint_fallback(self):
+        calls = []
+        fr = {"name": "Paris", "latitude": 48.8, "longitude": 2.3, "country_code": "FR", "country": "France", "admin1": "Île-de-France"}
+        tx = {"name": "Paris", "latitude": 33.6, "longitude": -95.5, "country_code": "US", "country": "United States", "admin1": "Texas"}
+        table = {("Paris", None, "en"): [fr, tx]}
+        pw, _ = make(lang="en", routes={"geocoding-api": self.geocoder(calls, table)})
+        loc = pw.locate("Paris Texas")
+        self.assertEqual((loc.region, loc.country_code), ("Texas", "US"))
+
+    def test_search_returns_several_results(self):
+        rows = [dict(fx.GEOCODING["results"][0], name=f"Tehran{i}") for i in range(3)]
+        pw, _ = make(routes={"geocoding-api": {"results": rows}})
+        self.assertEqual(len(pw.search("Tehran", 3)), 3)
+
+    def test_unknown_and_empty_queries(self):
+        pw, _ = make(routes={"geocoding-api": {}})
+        for bad in ("Nowhereville", "   "):
+            with self.assertRaises(CityNotFoundError):
+                pw.locate(bad)
+
+
 class StubResponse:
     url = "https://example.com/final"
     text = "hello"
@@ -158,7 +213,7 @@ class HttpClientTest(unittest.TestCase):
 class LegacyApiTest(unittest.TestCase):
     def setUp(self):
         self.http = fx.FakeHttp()
-        patcher = mock.patch.object(legacy, "_client", ParsWeather(lang="fa", http=self.http))
+        patcher = mock.patch.object(legacy, "_client", ParsWeather(lang="fa", http=self.http, accuweather=True))
         patcher.start()
         self.addCleanup(patcher.stop)
 

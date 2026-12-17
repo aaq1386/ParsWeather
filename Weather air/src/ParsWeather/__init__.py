@@ -5,7 +5,7 @@ from .legacy import WeatherForecast
 from .models import (AccuWeatherData, AirQuality, AirQualityDay, CurrentWeather,
                      DailyForecast, HourlyForecast, Location, WeatherReport)
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 __all__ = [
     "ParsWeather", "WeatherForecast",
