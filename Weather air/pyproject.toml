@@ -1,32 +1,24 @@
 [build-system]
-requires = ["setuptools", "wheel"]
+requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
-
 
 [project]
 name = "ParsWeather"
-version = "1.0.1"
-description = "A Python package for getting Iran's weather data, including temperature and RealFeel."
-authors = [
-    {name = "Ali Ayati Qaffari", email = "ayatiali910@gmail.com"}
-]
+version = "2.1.0"
+description = "Weather, air quality and forecasts for Iran and the world: Open-Meteo as the core, AccuWeather as an optional enrichment layer."
 readme = "README.md"
 license = {file = "LICENSE"}
-
-requires-python = ">=3.7"
-
-dependencies = [
-    "beautifulsoup4", 
-    "lxml",
-    "requests"
-]
-
+requires-python = ">=3.9"
+authors = [{name = "Ali Ayati Qaffari", email = "ayatiali910@gmail.com"}]
+keywords = ["weather", "iran", "air-quality", "open-meteo", "accuweather"]
+dependencies = ["requests>=2.28", "beautifulsoup4>=4.11"]
 
 [project.urls]
-"Profile" = "https://github.com/MrAAQPy"
-"github" = "https://github.com/MrAAQPy/ParsWeather"
-"issue" = "https://github.com/MrAAQPy/ParsWeather/issues"
-"bale" = "https://ble.ir/aaq1386"
+github = "https://github.com/MrAAQPy/ParsWeather"
+issues = "https://github.com/MrAAQPy/ParsWeather/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+ParsWeather = ["py.typed"]

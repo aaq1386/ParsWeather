@@ -1,0 +1,103 @@
+Metadata-Version: 2.4
+Name: ParsWeather
+Version: 2.0.0
+Summary: Weather, air quality and forecasts for Iran and the world: Open-Meteo as the core, AccuWeather as an optional enrichment layer.
+Author-email: Ali Ayati Qaffari <ayatiali910@gmail.com>
+License: MIT License
+        
+        Copyright (c) 2025 Ali Ayati Qaffari
+        
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+        copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+        
+        The above copyright notice and this permission notice shall be included in all
+        copies or substantial portions of the Software.
+        
+        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+        IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+        FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+        AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+        LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+        OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+        SOFTWARE.
+        
+Project-URL: github, https://github.com/MrAAQPy/ParsWeather
+Project-URL: issues, https://github.com/MrAAQPy/ParsWeather/issues
+Keywords: weather,iran,air-quality,open-meteo,accuweather
+Requires-Python: >=3.9
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: requests>=2.28
+Requires-Dist: beautifulsoup4>=4.11
+Dynamic: license-file
+
+# ParsWeather 2.0
+
+کتابخانه‌ی پایتون برای آب‌وهوا و کیفیت هوای ایران (و تمام دنیا).
+
+- **Open-Meteo** منبع اصلی است: داده‌ی ساختاریافته، پایدار، رایگان و بدون کلید (فعلی، ساعتی، روزانه، کیفیت هوا).
+- **AccuWeather** لایه‌ی تکمیلی است: RealFeel®، تصویر رادار، خلاصه‌ی پیش‌بینی محلی، فعالیت‌های سلامت، آلاینده‌ها.
+  اگر AccuWeather در دسترس نباشد، گزارش بدون خطا برمی‌گردد و علت در `report.warnings` است.
+
+```bash
+pip install .          # Python 3.9+
+```
+
+## استفاده
+
+```python
+from ParsWeather import ParsWeather
+
+pw = ParsWeather(lang="fa", units="metric", country_code="IR")  # lang: fa|en
+
+pw.current("Tehran")                 # CurrentWeather
+pw.hourly("Tehran", hours=24)        # list[HourlyForecast]
+pw.daily("Tehran", days=7)           # list[DailyForecast] (تا ۱۶ روز)
+pw.air_quality("Tehran")             # AirQuality
+pw.air_quality_forecast("Tehran", 5) # list[AirQualityDay]
+pw.accuweather_data("Tehran")        # AccuWeatherData (خطا را raise می‌کند)
+
+report = pw.report("Tehran")         # همه‌چیز در یک شیء: WeatherReport
+report.to_dict()                     # تبدیل به dict/JSON
+```
+
+نام شهر می‌تواند انگلیسی یا فارسی باشد. برای انتخاب بین چند شهر هم‌نام از `pw.search("Isfahan", count=5)` استفاده کنید و `Location` انتخابی را به متدها بدهید.
+
+### خطاها
+
+همه‌ی خطاها از `ParsWeatherError` ارث می‌برند: `NetworkError`، `CityNotFoundError`، `ParseError`.
+در `report()` فقط خطای پیش‌بینی Open-Meteo مهلک است؛ بقیه به `warnings` تبدیل می‌شوند.
+
+## مهاجرت از نسخه‌ی ۱
+
+کد قدیمی (`from ParsWeather import WeatherForecast as wf`) همچنان کار می‌کند، با یک `DeprecationWarning`:
+اعداد از Open-Meteo می‌آیند، AccuWeather فقط جایی که تنها منبع است استفاده می‌شود، و خطاها مثل قبل به‌صورت متن فارسی برگردانده می‌شوند
+(نه raise). فرمت چند خروجی کمی فرق دارد (مثلاً `get_weather_forecast` به‌جای آیکن، متن وضعیت می‌دهد).
+
+## معماری
+
+| ماژول | مسئولیت |
+|---|---|
+| `client.py` | رابط سطح‌بالا `ParsWeather` و ترکیب منابع |
+| `openmeteo.py` | geocoding، پیش‌بینی، کیفیت هوا (parser‌ها توابع خالص‌اند) |
+| `accuweather.py` | اسکرپ AccuWeather؛ فقط همین فایل به selector‌های سایت وابسته است |
+| `http.py` | session، timeout، retry، کش ۵ دقیقه‌ای |
+| `models.py` / `codes.py` | مدل‌های تایپ‌دار، کدهای WMO و دسته‌های AQI |
+| `legacy.py` | API قدیمی |
+
+## تست
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -t .
+```
+
+تست‌ها کاملاً آفلاین هستند (transport جعلی تزریق می‌شود).
+
+## یادداشت مهم
+
+اسکرپ AccuWeather به ساختار HTML فعلی سایت وابسته است و ممکن است با تغییر سایت یا محافظ ربات از کار بیفتد؛ کتابخانه در این حالت به Open-Meteo برمی‌گردد.
+مجوز: MIT.
